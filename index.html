@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sapling — a focus timer</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap');
+
+  :root{
+    --ink:#26241f;
+    --paper:#f4ede1;
+    --paper-soft:#ece2d1;
+    --leaf:#5f7a52;
+    --leaf-bright:#8fae72;
+    --ember:#d3703f;
+    --line: rgba(38,36,31,0.16);
+
+    /* sky states, overridden by JS per mode */
+    --sky-1:#f6d9a8;
+    --sky-2:#f0b98a;
+    --sky-3:#e5895f;
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{ height:100%; }
+  body{
+    margin:0;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-family:'Inter', sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(1200px 700px at 20% -10%, var(--sky-1), transparent 60%),
+      radial-gradient(1000px 800px at 100% 110%, var(--sky-3), transparent 55%),
+      linear-gradient(160deg, var(--sky-1), var(--sky-2) 55%, var(--sky-3));
+    background-attachment: fixed;
+    transition: background 1.4s ease;
+    overflow-x:hidden;
+    padding:32px 16px;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:.001s !important; transition-duration:.2s !important; }
+  }
+
+  .stars{
+    position:fixed; inset:0; pointer-events:none;
+    opacity:0; transition:opacity 1.4s ease;
+  }
+  .stars.show{ opacity:1; }
+  .stars span{
+    position:absolute; width:2px; height:2px; background:#fff;
+    border-radius:50%; opacity:.7;
+    animation: twinkle 3.2s ease-in-out infinite;
+  }
+  @keyframes twinkle{ 0%,100%{opacity:.25;} 50%{opacity:.9;} }
+
+  .card{
+    position:relative;
+    width:100%;
+    max-width:420px;
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    border:1px solid var(--line);
+    border-radius:28px;
+    padding:36px 32px 28px;
+    box-shadow: 0 30px 60px -25px rgba(38,36,31,0.35), 0 2px 0 rgba(255,255,255,0.4) inset;
+    backdrop-filter: blur(6px);
+  }
+
+  .eyebrow{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:22px;
+  }
+  .eyebrow .brand{
+    font-family:'Fraunces', serif;
+    font-weight:600;
+    font-size:19px;
+    letter-spacing:0.01em;
+  }
+  .eyebrow .brand span{ color:var(--leaf); font-style:italic; font-weight:500; }
+
+  .icon-btn{
+    width:34px; height:34px; border-radius:50%;
+    border:1px solid var(--line);
+    background: transparent;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; color:var(--ink);
+    transition: background .2s ease, transform .2s ease;
+  }
+  .icon-btn:hover{ background: rgba(38,36,31,0.06); transform: rotate(20deg); }
+  .icon-btn:focus-visible{ outline:2px solid var(--leaf); outline-offset:2px; }
+
+  .modes{
+    display:flex;
+    gap:6px;
+    background: rgba(38,36,31,0.06);
+    border-radius:999px;
+    padding:4px;
+    margin-bottom:28px;
+  }
+  .mode-btn{
+    flex:1;
+    border:none;
+    background:transparent;
+    padding:9px 6px;
+    font-family:'Inter', sans-serif;
+    font-size:12.5px;
+    font-weight:600;
+    letter-spacing:0.02em;
+    color: rgba(38,36,31,0.55);
+    border-radius:999px;
+    cursor:pointer;
+    transition: background .25s ease, color .25s ease;
+  }
+  .mode-btn.active{
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 4px 10px -4px rgba(38,36,31,0.3);
+  }
+  .mode-btn:focus-visible{ outline:2px solid var(--leaf); outline-offset:2px; }
+
+  .ring-wrap{
+    position:relative;
+    width:260px; height:260px;
+    margin: 4px auto 18px;
+  }
+  svg.ring{ width:100%; height:100%; transform:rotate(-90deg); overflow:visible; }
+  .ring-track{ fill:none; stroke:rgba(38,36,31,0.12); stroke-width:3; }
+  .ring-progress{
+    fill:none; stroke:var(--leaf); stroke-width:3; stroke-linecap:round;
+    transition: stroke-dashoffset 1s linear, stroke .4s ease;
+  }
+  .leaf{
+    transform-origin:center;
+    opacity:0;
+    transition: opacity .6s ease, transform .6s ease;
+  }
+  .leaf.on{ opacity:1; }
+
+  .center{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+  }
+  .task-label{
+    font-size:11.5px; text-transform:uppercase; letter-spacing:0.14em;
+    color: rgba(38,36,31,0.5); margin-bottom:6px; font-weight:600;
+    min-height:14px;
+  }
+  .time{
+    font-family:'Spline Sans Mono', monospace;
+    font-size:52px;
+    font-weight:500;
+    letter-spacing:0.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .session-name{
+    margin-top:4px;
+    font-family:'Fraunces', serif;
+    font-style:italic;
+    font-size:14px;
+    color: var(--leaf);
+  }
+
+  .task-input{
+    width:100%;
+    text-align:center;
+    border:none;
+    background:transparent;
+    font-family:'Inter', sans-serif;
+    font-size:13.5px;
+    color: var(--ink);
+    padding:8px 6px 16px;
+    border-bottom:1px dashed transparent;
+  }
+  .task-input::placeholder{ color: rgba(38,36,31,0.35); }
+  .task-input:focus{ outline:none; border-bottom-color: var(--line); }
+
+  .controls{
+    display:flex; align-items:center; justify-content:center; gap:14px;
+    margin-top:6px;
+  }
+  .btn-primary{
+    font-family:'Fraunces', serif;
+    font-weight:600;
+    font-size:16px;
+    padding:14px 34px;
+    border-radius:999px;
+    border:none;
+    cursor:pointer;
+    background: var(--ink);
+    color: var(--paper);
+    letter-spacing:0.02em;
+    transition: transform .15s ease, background .3s ease;
+  }
+  .btn-primary:hover{ transform: translateY(-1px); }
+  .btn-primary:active{ transform: translateY(0px) scale(.98); }
+  .btn-primary:focus-visible{ outline:2px solid var(--leaf); outline-offset:3px; }
+  .btn-primary.running{ background: var(--ember); }
+
+  .btn-ghost{
+    width:44px; height:44px; border-radius:50%;
+    border:1px solid var(--line);
+    background:transparent;
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer; color:var(--ink);
+    transition: background .2s ease;
+  }
+  .btn-ghost:hover{ background: rgba(38,36,31,0.06); }
+  .btn-ghost:focus-visible{ outline:2px solid var(--leaf); outline-offset:2px; }
+
+  .dots{
+    display:flex; justify-content:center; gap:9px; margin-top:24px;
+  }
+  .dot{
+    width:9px; height:9px; border-radius:3px;
+    background: rgba(38,36,31,0.16);
+    transition: background .3s ease, transform .3s ease;
+  }
+  .dot.filled{ background: var(--leaf); transform: scale(1.05); }
+
+  .settings-panel{
+    position:absolute; top:78px; right:20px;
+    width:250px;
+    background: var(--paper);
+    border:1px solid var(--line);
+    border-radius:16px;
+    padding:18px;
+    box-shadow: 0 20px 40px -15px rgba(38,36,31,0.4);
+    display:none;
+    z-index:5;
+  }
+  .settings-panel.open{ display:block; }
+  .settings-panel h4{
+    margin:0 0 12px; font-family:'Fraunces', serif; font-size:14px; font-weight:600;
+  }
+  .setting-row{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:10px; font-size:12.5px;
+  }
+  .setting-row input[type="number"]{
+    width:56px; padding:5px 7px; border-radius:8px; border:1px solid var(--line);
+    font-family:'Spline Sans Mono', monospace; font-size:12.5px; background:#fff;
+  }
+  .setting-row.toggle{ cursor:pointer; }
+  .switch{
+    width:34px; height:19px; border-radius:999px; background:rgba(38,36,31,0.18);
+    position:relative; transition:background .2s ease; flex-shrink:0;
+  }
+  .switch::after{
+    content:''; position:absolute; top:2px; left:2px; width:15px; height:15px;
+    border-radius:50%; background:#fff; transition: transform .2s ease;
+  }
+  .switch.on{ background: var(--leaf); }
+  .switch.on::after{ transform: translateX(15px); }
+
+  .settings-apply{
+    width:100%; margin-top:6px; padding:9px; border-radius:10px; border:none;
+    background: var(--ink); color:var(--paper); font-family:'Inter',sans-serif;
+    font-weight:600; font-size:12.5px; cursor:pointer;
+  }
+
+  .footer-note{
+    text-align:center; margin-top:18px; font-size:11px; color: rgba(38,36,31,0.4);
+  }
+
+  .sr-only{
+    position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0);
+  }
+</style>
+</head>
+<body>
+
+<div class="stars" id="stars"></div>
+
+<div class="card">
+  <div class="eyebrow">
+    <div class="brand">Sapling <span>· a focus timer</span></div>
+    <button class="icon-btn" id="settingsBtn" aria-label="Open settings" aria-expanded="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3"></circle>
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+      </svg>
+    </button>
+  </div>
+
+  <div class="settings-panel" id="settingsPanel">
+    <h4>Durations (minutes)</h4>
+    <div class="setting-row">
+      <label for="dur-focus">Focus</label>
+      <input type="number" id="dur-focus" min="1" max="120" value="25">
+    </div>
+    <div class="setting-row">
+      <label for="dur-short">Short break</label>
+      <input type="number" id="dur-short" min="1" max="60" value="5">
+    </div>
+    <div class="setting-row">
+      <label for="dur-long">Long break</label>
+      <input type="number" id="dur-long" min="1" max="90" value="15">
+    </div>
+    <div class="setting-row toggle" id="soundToggleRow">
+      <label>Sound at end</label>
+      <div class="switch on" id="soundSwitch"></div>
+    </div>
+    <div class="setting-row toggle" id="autoToggleRow">
+      <label>Auto-start next</label>
+      <div class="switch" id="autoSwitch"></div>
+    </div>
+    <button class="settings-apply" id="applySettings">Apply</button>
+  </div>
+
+  <div class="modes" role="tablist" aria-label="Timer mode">
+    <button class="mode-btn active" data-mode="focus" role="tab" aria-selected="true">Focus</button>
+    <button class="mode-btn" data-mode="short" role="tab" aria-selected="false">Short break</button>
+    <button class="mode-btn" data-mode="long" role="tab" aria-selected="false">Long break</button>
+  </div>
+
+  <div class="ring-wrap">
+    <svg class="ring" viewBox="0 0 260 260">
+      <circle class="ring-track" cx="130" cy="130" r="112"></circle>
+      <circle class="ring-progress" id="ringProgress" cx="130" cy="130" r="112"></circle>
+      <g id="leafGroup"></g>
+    </svg>
+    <div class="center">
+      <div class="task-label" id="taskLabelDisplay"></div>
+      <div class="time" id="timeDisplay">25:00</div>
+      <div class="session-name" id="sessionName">a slow start</div>
+    </div>
+  </div>
+
+  <input class="task-input" id="taskInput" type="text" placeholder="what are you growing today? (optional)" maxlength="60">
+
+  <div class="controls">
+    <button class="btn-ghost" id="resetBtn" aria-label="Reset this session">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"></polyline><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path></svg>
+    </button>
+    <button class="btn-primary" id="startBtn">Begin</button>
+    <button class="btn-ghost" id="skipBtn" aria-label="Skip to next session">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"></polygon><line x1="19" y1="5" x2="19" y2="19"></line></svg>
+    </button>
+  </div>
+
+  <div class="dots" id="dots"></div>
+  <div class="footer-note">four focus sessions grow one full sapling</div>
+</div>
+
+<div class="sr-only" id="liveRegion" aria-live="polite"></div>
+
+<script>
+(function(){
+  const R = 112, C = 2 * Math.PI * R;
+  const ring = document.getElementById('ringProgress');
+  ring.style.strokeDasharray = C;
+  ring.style.strokeDashoffset = C;
+
+  const leafGroup = document.getElementById('leafGroup');
+  const LEAF_COUNT = 8;
+  const leaves = [];
+  for(let i=0;i<LEAF_COUNT;i++){
+    const angle = (i / LEAF_COUNT) * 2 * Math.PI - Math.PI/2 + Math.PI/2; // will rotate with parent (-90deg already)
+    const cx = 130 + R * Math.cos((i / LEAF_COUNT) * 2 * Math.PI);
+    const cy = 130 + R * Math.sin((i / LEAF_COUNT) * 2 * Math.PI);
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','leaf');
+    g.setAttribute('transform', `translate(${cx},${cy}) rotate(${(i/LEAF_COUNT)*360 + 90})`);
+    g.innerHTML = `<path d="M0,-7 C4,-4 4,4 0,7 C-4,4 -4,-4 0,-7 Z" fill="var(--leaf-bright)"></path>`;
+    leafGroup.appendChild(g);
+    leaves.push(g);
+  }
+
+  // stars for night mode
+  const starsEl = document.getElementById('stars');
+  for(let i=0;i<45;i++){
+    const s = document.createElement('span');
+    s.style.left = Math.random()*100+'%';
+    s.style.top = Math.random()*70+'%';
+    s.style.animationDelay = (Math.random()*3)+'s';
+    starsEl.appendChild(s);
+  }
+
+  const SKIES = {
+    focus: { s1:'#f6d9a8', s2:'#f0b98a', s3:'#e5895f', night:false, leaf:'#5f7a52', name:['a slow start','settling in','deep in it','almost there'] },
+    short: { s1:'#f3c9c0', s2:'#e7a89a', s3:'#c98a8f', night:false, leaf:'#c9767f', name:['stretch a little','breathe'] },
+    long:  { s1:'#2c3454', s2:'#1c2340', s3:'#141833', night:true,  leaf:'#7d8fc9', name:['rest well','wander off for a bit'] }
+  };
+
+  let durations = { focus:25, short:5, long:15 };
+  let sound = true, autoStart = false;
+
+  let mode = 'focus';
+  let totalSeconds = durations.focus*60;
+  let remaining = totalSeconds;
+  let running = false;
+  let timerId = null;
+  let completedFocusSessions = 0;
+
+  const timeDisplay = document.getElementById('timeDisplay');
+  const sessionName = document.getElementById('sessionName');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const skipBtn = document.getElementById('skipBtn');
+  const dotsEl = document.getElementById('dots');
+  const taskInput = document.getElementById('taskInput');
+  const taskLabelDisplay = document.getElementById('taskLabelDisplay');
+  const liveRegion = document.getElementById('liveRegion');
+  const modeButtons = document.querySelectorAll('.mode-btn');
+
+  function renderDots(){
+    dotsEl.innerHTML = '';
+    for(let i=0;i<4;i++){
+      const d = document.createElement('div');
+      d.className = 'dot' + (i < (completedFocusSessions % 4) ? ' filled' : '');
+      dotsEl.appendChild(d);
+    }
+  }
+  renderDots();
+
+  function applySky(m){
+    const sky = SKIES[m];
+    document.documentElement.style.setProperty('--sky-1', sky.s1);
+    document.documentElement.style.setProperty('--sky-2', sky.s2);
+    document.documentElement.style.setProperty('--sky-3', sky.s3);
+    document.documentElement.style.setProperty('--leaf-bright', sky.leaf);
+    document.documentElement.style.setProperty('--leaf', sky.leaf);
+    starsEl.classList.toggle('show', sky.night);
+  }
+
+  function fmt(sec){
+    const m = Math.floor(sec/60).toString().padStart(2,'0');
+    const s = Math.floor(sec%60).toString().padStart(2,'0');
+    return `${m}:${s}`;
+  }
+
+  function updateDisplay(){
+    timeDisplay.textContent = fmt(remaining);
+    document.title = `${fmt(remaining)} · ${mode === 'focus' ? 'Focus' : mode === 'short' ? 'Break' : 'Long break'}`;
+    const progress = 1 - (remaining / totalSeconds);
+    ring.style.strokeDashoffset = C * (1 - progress);
+    leaves.forEach((leaf, i) => {
+      const threshold = (i+1) / LEAF_COUNT;
+      leaf.classList.toggle('on', progress >= threshold - 0.001);
+    });
+    const names = SKIES[mode].name;
+    const idx = Math.min(names.length - 1, Math.floor(progress * names.length));
+    sessionName.textContent = names[idx];
+    taskLabelDisplay.textContent = taskInput.value.trim();
+  }
+
+  function resetRing(){
+    ring.style.strokeDashoffset = C;
+    leaves.forEach(l => l.classList.remove('on'));
+  }
+
+  function setMode(m, resetSession=true){
+    mode = m;
+    totalSeconds = durations[m]*60;
+    if(resetSession){ remaining = totalSeconds; }
+    applySky(m);
+    modeButtons.forEach(b => {
+      const active = b.dataset.mode === m;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active);
+    });
+    resetRing();
+    updateDisplay();
+    stopTimer(false);
+  }
+
+  function beep(){
+    if(!sound) return;
+    try{
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const freqs = [660, 880, 990];
+      freqs.forEach((f, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime + i*0.22);
+        gain.gain.linearRampToValueAtTime(0.14, ctx.currentTime + i*0.22 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i*0.22 + 0.35);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(ctx.currentTime + i*0.22);
+        osc.stop(ctx.currentTime + i*0.22 + 0.4);
+      });
+    }catch(e){}
+  }
+
+  function tick(){
+    remaining -= 1;
+    if(remaining <= 0){
+      remaining = 0;
+      updateDisplay();
+      finishSession();
+      return;
+    }
+    updateDisplay();
+  }
+
+  function finishSession(){
+    stopTimer(false);
+    beep();
+    liveRegion.textContent = `${mode === 'focus' ? 'Focus' : 'Break'} session complete.`;
+    if(mode === 'focus'){
+      completedFocusSessions += 1;
+      renderDots();
+      const next = (completedFocusSessions % 4 === 0) ? 'long' : 'short';
+      setMode(next);
+    } else {
+      setMode('focus');
+    }
+    if(autoStart){ startTimer(); } else { startBtn.textContent = 'Begin'; startBtn.classList.remove('running'); }
+  }
+
+  function startTimer(){
+    if(running) return;
+    if(remaining <= 0){ remaining = totalSeconds; }
+    running = true;
+    startBtn.textContent = 'Pause';
+    startBtn.classList.add('running');
+    timerId = setInterval(tick, 1000);
+  }
+
+  function stopTimer(resetLabel=true){
+    running = false;
+    clearInterval(timerId);
+    if(resetLabel){
+      startBtn.textContent = 'Begin';
+      startBtn.classList.remove('running');
+    }
+  }
+
+  startBtn.addEventListener('click', () => {
+    if(running){ stopTimer(); } else { startTimer(); }
+  });
+
+  resetBtn.addEventListener('click', () => {
+    stopTimer();
+    remaining = totalSeconds;
+    resetRing();
+    updateDisplay();
+  });
+
+  skipBtn.addEventListener('click', () => {
+    stopTimer(false);
+    if(mode === 'focus'){
+      completedFocusSessions += 1;
+      renderDots();
+      setMode((completedFocusSessions % 4 === 0) ? 'long' : 'short');
+    } else {
+      setMode('focus');
+    }
+  });
+
+  modeButtons.forEach(b => {
+    b.addEventListener('click', () => setMode(b.dataset.mode));
+  });
+
+  taskInput.addEventListener('input', updateDisplay);
+
+  // settings
+  const settingsBtn = document.getElementById('settingsBtn');
+  const settingsPanel = document.getElementById('settingsPanel');
+  settingsBtn.addEventListener('click', () => {
+    const open = settingsPanel.classList.toggle('open');
+    settingsBtn.setAttribute('aria-expanded', open);
+  });
+
+  const soundSwitch = document.getElementById('soundSwitch');
+  const autoSwitch = document.getElementById('autoSwitch');
+  document.getElementById('soundToggleRow').addEventListener('click', () => {
+    sound = !sound;
+    soundSwitch.classList.toggle('on', sound);
+  });
+  document.getElementById('autoToggleRow').addEventListener('click', () => {
+    autoStart = !autoStart;
+    autoSwitch.classList.toggle('on', autoStart);
+  });
+
+  document.getElementById('applySettings').addEventListener('click', () => {
+    const f = Math.max(1, parseInt(document.getElementById('dur-focus').value) || 25);
+    const s = Math.max(1, parseInt(document.getElementById('dur-short').value) || 5);
+    const l = Math.max(1, parseInt(document.getElementById('dur-long').value) || 15);
+    durations = { focus:f, short:s, long:l };
+    stopTimer();
+    setMode(mode);
+    settingsPanel.classList.remove('open');
+    settingsBtn.setAttribute('aria-expanded', false);
+  });
+
+  document.addEventListener('click', (e) => {
+    if(!settingsPanel.contains(e.target) && !settingsBtn.contains(e.target)){
+      settingsPanel.classList.remove('open');
+      settingsBtn.setAttribute('aria-expanded', false);
+    }
+  });
+
+  applySky('focus');
+  updateDisplay();
+})();
+</script>
+
+</body>
+</html>
